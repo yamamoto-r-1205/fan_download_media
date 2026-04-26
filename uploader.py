@@ -104,6 +104,47 @@ def upload_file(
         raise
 
 
+def get_or_create_folder(
+    creds: Credentials,
+    parent_id: str,
+    name: str,
+) -> str:
+    """Get an existing subfolder by name, or create it under parent_id.
+
+    Args:
+        creds: Valid Google OAuth2 credentials.
+        parent_id: Google Drive parent folder ID.
+        name: Subfolder name (例: "202407").
+
+    Returns:
+        Google Drive folder ID of the found or created subfolder.
+    """
+    service = build("drive", "v3", credentials=creds)
+    query = (
+        f"'{parent_id}' in parents"
+        f" and name='{name}'"
+        f" and mimeType='application/vnd.google-apps.folder'"
+        f" and trashed=false"
+    )
+    results = service.files().list(q=query, fields="files(id)").execute()
+    files = results.get("files", [])
+
+    if files:
+        folder_id: str = files[0]["id"]
+        logger.debug("Found existing folder '%s' (id=%s)", name, folder_id)
+        return folder_id
+
+    metadata = {
+        "name": name,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": [parent_id],
+    }
+    folder = service.files().create(body=metadata, fields="id").execute()
+    folder_id = folder["id"]
+    logger.info("Created folder '%s' (id=%s)", name, folder_id)
+    return folder_id
+
+
 def list_uploaded_filenames(creds: Credentials, folder_id: str) -> set[str]:
     """Get filenames already present in a Google Drive folder.
 

@@ -7,7 +7,7 @@ import typer
 
 from auth import get_fantia_session, inject_csrf_token, verify_session
 from scraper import download_image, get_backnumber_posts
-from uploader import authenticate, list_uploaded_filenames, upload_file
+from uploader import authenticate, get_or_create_folder, list_uploaded_filenames, upload_file
 
 app = typer.Typer(
     name="fantia-dl",
@@ -93,10 +93,6 @@ def download(
         raise typer.Exit(1)
     typer.echo(f"{len(posts)} ヶ月分のコンテンツを検出")
 
-    # --- Drive既存ファイルを確認（差分アップロード）---
-    uploaded: set[str] = list_uploaded_filenames(creds, drive_folder_id)
-    typer.echo(f"Drive既存ファイル: {len(uploaded)} 件\n")
-
     total_uploaded = 0
     total_skipped = 0
     total_errors = 0
@@ -106,7 +102,11 @@ def download(
             if not post.images:
                 continue
 
-            typer.echo(f"  [{post.id}] {post.title}  ({len(post.images)} 枚)")
+            # 月ごとのサブフォルダを取得または作成（例: "202407"）
+            subfolder_id = get_or_create_folder(creds, drive_folder_id, post.title)
+            uploaded: set[str] = list_uploaded_filenames(creds, subfolder_id)
+
+            typer.echo(f"  [{post.id}] {post.title}  ({len(post.images)} 枚、既存: {len(uploaded)} 件)")
 
             for image in post.images:
                 if image.filename in uploaded:
@@ -117,7 +117,7 @@ def download(
                 local_path = str(Path(tmpdir) / image.filename)
                 try:
                     download_image(session, image, local_path)
-                    upload_file(creds, local_path, drive_folder_id)
+                    upload_file(creds, local_path, subfolder_id)
                     uploaded.add(image.filename)
                     total_uploaded += 1
                     typer.echo(f"    ✓ {image.filename}")
